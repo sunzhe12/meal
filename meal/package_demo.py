@@ -17,7 +17,8 @@ def main():
         apk.name: apk,
         '使用说明.md': ROOT / 'docs/MEAL_GUIDE.md',
         **{'预览/' + key + '.png': ROOT / 'docs/preview' / ('meal-' + name + '.png')
-           for key, name in [('首页', 'home'), ('吃前查', 'alerts'), ('营养估算', 'balance'), ('午餐分析', 'analysis')]},
+           for key, name in [('首页', 'home'), ('周报', 'week'), ('深色模式', 'dark'), ('AI 助手', 'ask'),
+                             ('吃前查', 'alerts'), ('营养估算', 'balance'), ('午餐分析', 'analysis')]},
     }
     checksums = OUT / '小满食记-SHA256.txt'
     checksums.write_bytes(''.join(

@@ -1,6 +1,7 @@
 // Uses the existing Lucide license under web/icons.
 const fs=require('node:fs'),path=require('node:path'),lucide=require('lucide'),sharp=require('sharp')
 const names='Wheat Ham Milk Carrot Egg Bean Salad Cherry CupSoda Coffee Sun Sunrise Sunset Moon Apple CookingPot CalendarDays Dumbbell BicepsFlexed ChartPie Sandwich Drumstick Fish Leaf Flame NotebookPen BadgeCheck ScanSearch ScanLine UtensilsCrossed Soup Sprout Target CircleX GlassWater IceCreamBowl PillBottle Ellipsis Check Plus PencilLine Ban ShoppingBasket Citrus Info ChevronRight ChevronDown ChevronLeft TriangleAlert Pill LockKeyhole ShieldCheck Minus X History FlaskConical Pencil Trash2 BookOpen CircleHelp Search CheckCheck UserRound RotateCcw CirclePlus ChevronUp Wine CloudOff ArrowRight ArrowLeft Clock CircleAlert Image CheckCircle RefreshCw ListChecks'.split(' ')
-const entries=names.map(n=>[n,lucide[n].map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')])
+names.push('Sparkles','ChartNoAxesColumn','ClipboardPaste','ArrowUpRight','Copy','Settings2','Send','CalendarRange','LayoutGrid','ArrowUp','ArrowDown','SlidersHorizontal','ChevronUp','NotebookPen','WandSparkles','CircleHelp','CircleCheck','MessageCircle','Clock3')
+const entries=[...new Set(names)].map(n=>[n,lucide[n].map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')])
 fs.writeFileSync(path.join(__dirname,'symbols.js'),'window.ICONS='+JSON.stringify(Object.fromEntries(entries))+';\n')
 sharp(path.join(__dirname,'logo.svg'),{density:384}).resize(192).png().toFile(path.join(__dirname,'icon-192.png'))

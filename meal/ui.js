@@ -1,6 +1,8 @@
 (() => {
 'use strict'
 const {engine,groups,slots,find,emptyDay,empty,sample,totals,preview,assess,put,proteinGoal,item}=MealKit
+const {week,shift,recommend,seedExample,nextSlot}=MealInsights
+const AI=MealAssistant
 const $=s=>document.querySelector(s), panel=$('#panel')
 const icon=(i,size=20)=>`<svg class="i" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[i]}</svg>`
 const button=(a,t,c='',key='',opts='')=>`<button class="${c}" data-action="${a}" data-key="${key}" ${opts}>${t}</button>`
@@ -15,7 +17,9 @@ const groupIcon={'主食':'Wheat','肉蛋鱼':'Egg','蔬菜':'Carrot','水果':'
 const slotIcon=['Sunrise','Sun','Moon','Coffee']
 const tags=[...new Set(FOODS.flatMap(f=>f.tags))]
 let dayKey=dateKey(),page='home',draft=null,dialogType='',timer,filter='全部',readOnly=false
-let state={mode:'example',example:sample(dayKey),mine:empty()}
+const demo=key=>seedExample(sample(key),key)
+let state={mode:'example',example:demo(dayKey),mine:empty()}
+let reportEnd=dayKey,metric='energy',selectedSlot=null,pickIndex=0,aiRequest=null
 const isDemo=()=>state.mode==='example'
 const profile=()=>state[state.mode]
 const day=()=>profile().days[dayKey]||emptyDay()
@@ -52,7 +56,7 @@ function toast(s){
   const t=$('#toast')
   t.textContent=s;t.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>t.classList.remove('show'),2600)
 }
-function close(){panel.close();panel.innerHTML='';dialogType=''}
+function close(){aiRequest?.abort();aiRequest=null;panel.close();panel.innerHTML='';dialogType=''}
 function modal(title,html,type='info'){
   dialogType=type
   panel.innerHTML=`<div class="modalHead"><h2 id="heading">${title}</h2>${button('close',icon('X'),'close','',label('关闭'))}</div><div class="inside">${html}</div>`
@@ -64,7 +68,7 @@ function confirmAction(title,text,ok,cb){
   $('#yes').onclick=cb
 }
 function nav(){
-  $('nav').innerHTML=[['home','Soup','今日餐盘'],['try','ScanSearch','吃前查'],['settings','UserRound','我的']].map(([a,i,t])=>
+  $('nav').innerHTML=[['home','LayoutGrid','概览'],['try','ScanSearch','吃前查'],['week','ChartNoAxesColumn','周报'],['settings','UserRound','我的']].map(([a,i,t])=>
     button(a,icon(i,22)+t,'','',page===a?'aria-current="page"':'')).join('')
   $('#info').innerHTML=icon('Info',21)
   $('#mode').innerHTML=icon(isDemo()?'FlaskConical':'UserRound',17)+(isDemo()?'示例日记':'个人日记')+icon('ChevronDown',15)
@@ -72,6 +76,8 @@ function nav(){
 function go(where='home'){
   $('#toast').classList.remove('show')
   close();page=where;draft=null
+  if(where==='week')reportEnd=dayKey
+  if(where==='home'){selectedSlot=null;pickIndex=0}
   if(where==='try')draft={list:[],extra:[],trial:'',slot:jumpSlot(),edit:false}
   render();window.scrollTo(0,0)
 }
@@ -80,7 +86,7 @@ function commit(msg){
 }
 function render(){
   nav()
-  $('#app').innerHTML=page==='home'?home():page==='settings'?settings():editor()
+  $('#app').innerHTML=page==='home'?home():page==='settings'?settings():page==='week'?report():editor()
 }
 function iconTile(i,style){return `<span class="tile ${style}">${icon(i,25)}</span>`}
 function heading(t,right=''){return `<div class="heading"><h2>${t}</h2>${right}</div>`}
@@ -133,29 +139,225 @@ function smallAlerts(){
     <small>${p.avoid.length+p.excluded.length} 项忌口 · ${p.meds.length} 种常用药 · 未提示不代表安全</small>
   </section>`
 }
+const dayShort=k=>['日','一','二','三','四','五','六'][asDate(k).getDay()]
+const md=k=>`${asDate(k).getMonth()+1}月${asDate(k).getDate()}日`
+const units={energy:['热量','千卡'],protein:['蛋白质','g'],carbs:['碳水','g'],fat:['脂肪','g']}
+const format=(k,x)=>x===null?'—':k==='energy'||k==='sodium'?whole(x):dec(x)
+const aiBadge=(kind,text)=>button('ai',icon('Sparkles',17)+text,'aiBtn',kind)
+function dial(v){
+  let progress=0
+  const seg=v.pct.map((n,i)=>{
+    if(!n)return ''
+    const gap=n===100?0:Math.min(1.2,n/3)
+    const d=`<circle class="stroke${i}" cx="100" cy="100" r="87" pathLength="100" stroke-dasharray="${n-gap} ${100-n+gap}" stroke-dashoffset="-${progress+gap/2}"/>`
+    progress+=n
+    return d
+  }).join('')
+  return `<div class="dial"><svg viewBox="0 0 200 200" aria-hidden="true" fill="none" stroke-width="18">
+    <circle cx="100" cy="100" r="87" class="emptyRing"/>${seg}</svg>
+    <div><strong class="kcal">${whole(v.energy)}</strong><em>千卡</em></div></div>`
+}
+function overview(v,count){
+  return `<section class="card summary">
+    ${heading(`摄入概览 <small>已记 ${count} 餐</small>`,button('nutrition','营养详情'+icon('ChevronRight',15),'link'))}
+    <div class="macroOverview">${dial(v)}<div class="macroLegend">
+     ${['carbs','protein','fat'].map((k,i)=>`<div class="macroLine">
+      <div class="spread"><span><i class="dot c${i}"></i>${units[k][0]}</span><b>${dec(v[k])} <em>g</em></b></div>
+      <div class="spread"><span class="progress"><i class="c${i}" style="width:${v.pct[i]}%"></i></span><small>${v.pct.some(Boolean)?v.pct[i]+'%':'—'}</small></div></div>`).join('')}
+    </div></div>
+    <div class="btns homeButtons">${button('record',icon('Plus',21)+'记一餐','primary')}${button('try',icon('ScanSearch',20)+'吃前查','soft')}</div>
+  </section>`
+}
+function suggestionData(){
+  const slot=selectedSlot??nextSlot(day()),pool=recommend(profile(),dayKey,slot)
+  return {slot,pool,dish:pool[pickIndex%pool.length]}
+}
+function suggestion(){
+  const {slot,pool,dish}=suggestionData()
+  const choose=button('pickSlot',slots[slot]+icon('ChevronDown',14),'slotSelector')
+  return `<section class="card suggestion">
+  <div class="glow" aria-hidden="true"></div>
+  ${heading(`${icon('UtensilsCrossed',18)} 下一餐 ${choose}`,pool.length>1?button('rotate',icon('RefreshCw',15)+'换一个','link'):'')}
+  ${!dish?`<h3>暂时没有合适的搭配</h3><p>本餐候选都触发了偏好或饮食提醒，可以手动试搭。</p>${button('try','自选食物','soft wide')}`:
+  `<h3>${dish.title}</h3>
+   <p class="foodlist">${dish.list.map(f=>find(f.id).name).join(' · ')}</p>
+   <div class="dishStats"><b>${whole(dish.t.energy)}</b> 千卡 <i></i>蛋白质 <b>${dec(dish.t.protein)}</b> g</div>
+   <p class="why">${dish.note.replace('今天',dateLabel())}</p>
+   <div class="spread dishButtons">${button('tryDish','试搭这餐'+icon('ArrowUpRight',17),'miniAction',dish.id)}${aiBadge('next','问 AI')}</div>`}
+  </section>`
+}
+function trials(id){
+  const {pool,slot}=suggestionData(),choice=pool.find(c=>c.id===id)
+  if(!choice){toast('当前搭配已变化，请重新选择。');return}
+  go('try')
+  draft.slot=slot;draft.list=choice.list.map(r=>({...r}));render()
+}
+function meals(d){
+  return `<section class="card meals">${heading('饮食记录',button('calendar',icon('CalendarDays',16)+'日历','link'))}
+    ${d.meals.map((m,i)=>button('edit',`${iconTile(slotIcon[i],'s'+i)}<span class="grow"><b>${slots[i]}</b><small>${m.length?m.map(r=>find(r.id).name).join('、'):'还没记录'}</small></span>${m.length?`<b>${whole(totals(m).energy)} <em>千卡</em></b>${icon('ChevronRight',17)}`:icon('CirclePlus',22)}`,'row',i)).join('')}</section>`
+}
+function chart(w,k,mini=false){
+  const max=Math.max(...w.days.map(d=>d[k]),1)
+  return `<div class="plot ${mini?'miniPlot':'largePlot'}" aria-label="过去七天${units[k][0]}">
+  ${w.days.map((d,i)=>{
+    const reading=d.logged?format(k,d[k])+' '+units[k][1]:'未记录'
+    const col=`<span class="barWrap"><i style="height:${d[k]/max*100}%"></i></span><span>${mini?dayShort(d.key):asDate(d.key).getDate()+'日'}</span>`
+    const cls='dayBar'+(d.logged?'':' absent')+(i===6?' last':'')
+    return mini?`<span class="${cls}">${col}</span>`:button('inspect',`<b>${d.logged?format(k,d[k]):'—'}</b>`+col,cls,d.key,label(md(d.key)+' '+reading))
+  }).join('')}</div>`
+}
+function weekMini(){
+  const w=week(profile(),dayKey)
+  return `<section class="card weekMini">
+    ${heading('近 7 天',button('week','查看周报'+icon('ChevronRight',15),'link'))}
+    ${button('week',`<div class="trendNum"><small>日均摄入</small><strong>${format('energy',w.average.energy)}</strong> 千卡<small>已记录 ${w.n} 天</small></div>${chart(w,'energy',true)}`,'trend')}
+  </section>`
+}
+function dateBar(){
+  const today=dayKey===dateKey()
+  const stripEnd=dayKey>=shift(dateKey(),-6)?dateKey():dayKey
+  return `<div class="dateBar">
+  <div class="currentDay"><h1>${today?'今天':md(dayKey)}</h1>
+  ${button('calendar',`${today?md(dayKey):asDate(dayKey).getFullYear()+'年'} 周${dayShort(dayKey)}${icon('ChevronDown',16)}`,'pickdate')}
+  ${today?'':button('today','回今天','link')}</div>
+  <div class="dates">
+    ${button('prev',icon('ChevronLeft',18),'circle','',label('前一天'))}
+    ${Array.from({length:7},(_,i)=>{
+      const k=shift(stripEnd,i-6)
+      return button('jump',`<span>${dayShort(k)}</span><b>${asDate(k).getDate()}</b>`,'dateDot'+(profile().days[k]?.meals.flat().length?' logged':''),k,label(dateTitle(k))+pressed(k===dayKey))
+    }).join('')}
+    ${button('next',icon('ChevronRight',18),'circle','',label('后一天')+(today?' disabled':''))}
+  </div></div>`
+}
 function home(){
-  const d=day(),v=totals(rows()),today=dayKey===dateKey(),cnt=d.meals.filter(r=>r.length).length
-  return `<div class="date">
-    ${button('prev',icon('ChevronLeft',20),'circle','',label('前一天'))}
-    ${button('calendar',`${today?'<strong>今天</strong>':''}<span>${dateTitle(dayKey)}</span>${icon('ChevronDown',16)}`,'pickdate')}
-    ${button('next',icon('ChevronRight',20),'circle','',label('后一天')+(today?' disabled':''))}
-    ${today?'':button('today','回今天','link')}
-    <span class="local">${icon('CloudOff',16)} 本机离线</span>
-  </div>
-  <div class="columns"><div>
-    <section class="hero">
-      <div class="dots"></div><img src="bowl.png" alt="" class="bowl">
-      <div class="energy"><div class="energyHead">${today?'今日':'当天'}摄入 <span>· 已记 ${cnt} 餐</span></div>
-      <div class="kcal">${whole(v.energy)} <em>千卡</em></div></div>
-      <div class="heroBottom">${nutrients(v)}</div>
-    </section>
-    <div class="btns homeButtons">${button('record',icon('Plus',23)+'记一餐','primary')}${button('try',icon('ScanSearch',22)+'吃前查一查','soft')}</div>
-    <section class="card meals">${heading('饮食记录',button('nutrition','查看营养'+icon('ChevronRight',16),'link'))}
-    ${d.meals.map((m,i)=>button('edit',`${iconTile(slotIcon[i],'s'+i)}<span class="grow"><b>${slots[i]}</b><small>${m.length?m.map(r=>find(r.id).name).join('、'):'还没记录'}</small></span>${m.length?`<b>${whole(totals(m).energy)} <em>千卡</em></b>${icon('ChevronRight',17)}`:icon('CirclePlus',22)}`,'row',i)).join('')}
-    </section></div>
-    <aside>${variety(v)}${smallAlerts()}${habit()}</aside>
+  const d=day(),v=totals(rows()),cnt=d.meals.filter(r=>r.length).length
+  return `${dateBar()}<div class="dashboard">
+    <div class="leftCol">${overview(v,cnt)}${meals(d)}${smallAlerts()}</div>
+    <div class="rightCol">${suggestion()}${weekMini()}${variety(v)}${habit()}</div>
   </div>
   <div class="foot">${button('info',icon('BookOpen',16)+'估算方式与数据来源','link')}${button('mode',isDemo()?'切换我的日记':'日记设置','link')}</div>`
+}
+
+function report(){
+  const w=week(profile(),reportEnd),prior=week(profile(),shift(reportEnd,-7)),m=metric
+  const [title,unit]=units[m],delta=w.average[m]-prior.average[m]
+  const comp=w.n&&prior.n?`相比前 7 天（已记 ${prior.n} 天），日均${title}${Math.abs(delta)<.05?'持平':(delta>0?'增加 ':'减少 ')+format(m,Math.abs(delta))+' '+unit}。`:
+    `共记录 ${format(m,w.days.reduce((s,d)=>s+d[m],0))} ${unit}，前 7 天暂无可比记录。`
+  const dayCount=w.n?`记录了 ${w.n} 天 · 共 ${w.meals} 餐`:'这 7 天暂无记录'
+  const least=w.diversity.filter(x=>x.days<w.n).sort((a,b)=>a.days-b.days)[0]
+  const insight=least?`${w.n} 个记录日中，${least.days} 天记过${least.name}。下一次记餐时，可以留意是否漏记了这一类。`:'每个记录日都记到了五类食物。还可以核对实际份量和烹调用油。'
+  return `<div class="reportHead"><div class="titleLine"><div><h1>营养周报</h1><p>${dayCount}</p></div>${w.n?aiBadge('week','AI 解读'):''}</div>
+    <div class="range">
+    ${button('earlier',icon('ChevronLeft',19),'circle','',label('前七天'))}
+    <b>${md(w.days[0].key)} – ${md(reportEnd)}</b>
+    ${button('later',icon('ChevronRight',19),'circle','',label('后七天')+(reportEnd===dateKey()?' disabled':''))}
+    ${reportEnd!==dateKey()?button('latest','最近','link'):''}</div></div>
+    <div class="columns weekly"><div>
+    <section class="card weekChart">
+      <div class="segments">${Object.keys(units).map(k=>button('metric',units[k][0],'',k,pressed(k===m))).join('')}</div>
+      <div class="chartHead"><span>日均${title}</span><div><strong>${format(m,w.average[m])}</strong> ${unit}</div></div>
+      ${chart(w,m)}
+      <p>${w.n?comp:'选择有记录的时间段，或先记下今天的第一餐。'}</p>
+      <small>日均只算已记录的天数。点柱形图可查看当天记录。</small>
+      ${!w.n?button('home','返回餐盘','soft wide'):''}
+    </section>
+    <section class="card meanCard">${heading('日均营养')}<div class="means">
+      ${Object.entries({...units,fiber:['膳食纤维','g'],sodium:['钠','mg']}).map(([k,[t,u]])=>
+      `<div><small>${t}</small><b>${format(k,w.average[k])}</b> <em>${u}</em>${w.samples[k]!==w.n?`<small>仅 ${w.samples[k]} 天有完整数据</small>`:''}</div>`).join('')}</div>
+      <small>基于已记录的份量估算。某项数据缺失时，该日不参与此项均值。</small></section>
+    </div><aside>
+    <section class="card suggestion review"><div class="glow" aria-hidden="true"></div>
+      ${heading('本周回顾')}
+      <p>${w.n?insight:'记录第一餐后，即可查看回顾和 AI 解读。'}</p>
+    </section>
+    <section class="card frequency">${heading('食物记录频率')}<small>按有记录的 ${w.n} 天统计</small>
+    ${w.diversity.map(({name,days},i)=>`<div class="freq g${i}">${icon(groupIcon[name],18)}<span>${name}</span><span class="progress"><i style="width:${w.n?days/w.n*100:0}%"></i></span><b>${days} 天</b></div>`).join('')}
+    <small>只表示记录频率，无法判断营养是否充足。</small></section>
+    <section class="card trainingNotes">${heading('训练与蛋白质')}
+      <p>已记录 ${w.training} 个训练日。${w.targets?`有 ${w.reached} / ${w.targets} 天达到当前自设目标。`:'有目标后即可查看完成天数。'}</p>
+      ${w.training&&w.restProtein!==null?`<small>日均蛋白质　训练日 ${dec(w.activeProtein)} g · 其他日 ${dec(w.restProtein)} g</small>`:''}
+      ${button('goals','调整目标'+icon('ChevronRight',16),'link')}</section>
+    </aside></div>`
+}
+function inspect(key){
+  const d=profile().days[key]||emptyDay(),v=totals(d.meals.flat())
+  modal(dateTitle(key),`${v.grams?`<h3>${whole(v.energy)} 千卡</h3>${nutrients(v,true)}
+    ${d.meals.map((m,i)=>m.length?`<div class="row"><b>${slots[i]}</b><span class="grow">${m.map(r=>find(r.id).name).join('、')}</span><small>${whole(totals(m).energy)} 千卡</small></div>`:'').join('')}`:'<p>当天还没记录饮食。</p>'}
+    ${button('openDay','打开当天日记','primary wide',key)}`)
+}
+function assistantInfo(){
+  modal('AI 助手',`<div class="aiIntro">${icon('Sparkles',27)}<h3>${AI.bridge()?'已配置模型接口':'复制与粘贴模式'}</h3></div>
+  <p>在首页的「下一餐」点「问 AI」，或去「周报」点「AI 解读」。你可以修改关注点、预览提示词，再自行决定是否发送。</p>
+  <p>${AI.bridge()?'确认后，当前网页会把预览内容交给本机配置的服务商。':'此版本不会主动联网。复制提示词到你选择的模型，再把 JSON 回答粘贴回来。电脑端也可启动配有模型服务的本地网页。'}</p>
+  <p>提示词不附带药名、个人忌口清单、原始日记和照片。你填写的关注点会一并加入，请勿输入隐私信息。回复不存入日记，请自行核对。</p>
+  ${button('close','知道了','soft wide')}`)
+}
+function ask(kind){
+  const slot=suggestionData().slot,packet=AI.prepare(kind,profile(),kind==='week'?reportEnd:dayKey,slot)
+  if(!packet){toast('没有可供分析的记录或候选。');return}
+  const weekly=kind==='week',direct=!!AI.bridge()
+  const choices=weekly?['记录规律','食物多样性','训练日回顾']:['做起来简单','多些蔬菜','关注蛋白质']
+  modal(weekly?'AI 解读周报':'AI 选下一餐',`
+    <div class="aiIntro">${icon('Sparkles',24)}<div><b>${weekly?`近 7 天 · 已记 ${packet.facts.logged_days} 天`:`${slots[slot]} · ${packet.facts.candidates.length} 份本机初筛搭配`}</b>
+      <small id="providerLabel">${direct?'模型接口已配置，确认后才发送':'离线模式 · 复制提示词后可到其他应用提问'}</small></div></div>
+    <label class="question">想重点看什么？<input maxlength="120" id="focus" placeholder="选填，请勿包含隐私信息" autocomplete="off"></label>
+    <div class="chips topics">${choices.map((s,i)=>button('focus',s,'chip',i)).join('')}</div>
+    <details class="mini packet"><summary>预览提示词和数据 ${icon('ChevronDown',16)}</summary><textarea readonly id="payload" aria-label="本次提示词"></textarea></details>
+    <small>仅包含${weekly?'周统计':'摄入摘要、自设蛋白质目标和可选搭配'}以及你的关注点，不附带药品和忌口清单。${direct?'发送后由所配置的模型服务处理。':'不会自动发送。'}</small>
+    ${direct?`<button id="sendAI" class="primary wide">${icon('Send',17)}确认发送给模型</button>`:''}
+    <button id="copyAI" class="${direct?'soft':'primary'} wide">${icon('Copy',17)}复制提示词</button>
+    <div id="copyStatus" role="status"></div>
+    <details class="manual" ${direct?'':'open'}><summary>粘贴模型回答 ${icon('ChevronDown',16)}</summary>
+    <textarea id="answer" maxlength="4096" aria-label="模型回答" placeholder="将模型返回的 JSON 粘贴到这里"></textarea>
+    <button class="soft wide" id="applyAI">查看回答</button></details>
+    <div id="aiStatus" role="status"></div>`,'assistant')
+  const q=$('#focus'),payload=$('#payload'),status=$('#aiStatus')
+  if(direct)$('#providerLabel').textContent='发送至 '+AI.bridge().dataset.label
+  const refresh=()=>{payload.value=AI.prompt(packet,q.value);$('#copyStatus').textContent=''}
+  q.oninput=refresh;refresh()
+  panel.querySelectorAll('[data-action="focus"]').forEach(b=>b.onclick=()=>{q.value=choices[b.dataset.key];refresh()})
+  $('#copyAI').onclick=async()=>{
+    const copyStatus=$('#copyStatus')
+    try{
+      if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(payload.value)
+      else{
+        payload.parentElement.open=true;payload.focus();payload.select()
+        if(!document.execCommand('copy'))throw Error()
+      }
+      copyStatus.textContent='已复制。将提示词交给模型，再把回答粘贴回来。'
+    }catch{payload.parentElement.open=true;payload.focus();payload.select();copyStatus.textContent='已选中提示词，请手动复制。'}
+  }
+  function show(reply){
+    const c=weekly?null:suggestionData().pool.find(x=>x.id===reply.id)
+    if(!weekly&&!c){status.textContent='候选已变更，请重试。';return}
+    close()
+    modal(weekly?'AI 周报解读':'AI 搭配建议',`<div class="aiIntro">${icon('Sparkles',24)}<b>${weekly?'本周观察':c.title}</b></div>
+      <p id="replyText"></p>${weekly?'<h3>下周可以试试</h3><p id="replyAction"></p>':`<p>${c.list.map(x=>find(x.id).name+' '+x.g+' g').join(' · ')}</p>
+      <h3>本机估算 · ${whole(c.t.energy)} 千卡</h3>${nutrients(c.t)}`}
+      <small>模型回复仅供参考，可能有误。营养估算以本机记录为准，不能用于判断用药与过敏风险。</small>
+      ${weekly?'':button('tryDish','试搭这餐','primary wide',c.id)}${button('close','完成','soft wide')}`)
+    $('#replyText').textContent=weekly?reply.summary:reply.reason
+    if(weekly)$('#replyAction').textContent=reply.action
+  }
+  $('#applyAI').onclick=()=>{try{show(AI.decode(packet,$('#answer').value))}catch(err){status.textContent=err.message}}
+  if(direct)$('#sendAI').onclick=async()=>{
+    const ctl=new AbortController(),trigger=$('#sendAI')
+    aiRequest=ctl
+    const timeout=setTimeout(()=>ctl.abort(),35000)
+    const locks=[trigger,q,...panel.querySelectorAll('[data-action="focus"]')]
+    locks.forEach(b=>b.disabled=true)
+    status.textContent='正在等待模型回答…';trigger.textContent='正在生成…'
+    try{
+      const reply=await AI.send(packet,q.value,ctl.signal)
+      if(aiRequest===ctl)show(reply)
+    }catch(err){
+      if(aiRequest===ctl)status.textContent='连接超时或回答格式不符。请检查模型服务，也可以复制提示词。'
+    }finally{
+      clearTimeout(timeout)
+      locks.forEach(b=>b.disabled=false);trigger.textContent='确认发送给模型'
+      if(aiRequest===ctl)aiRequest=null
+    }
+  }
 }
 function warnings(a){
   return a.cautions.map(c=>`<div class="warning avoid"><b>${icon('Ban',18)} ${c.food.name} · 个人忌口</b><p>匹配到${c.reasons.join('、')}。请检查实际配料和包装。</p></div>`).join('')+
@@ -179,12 +381,13 @@ function settings(){
     </section>
     <section class="card">
     ${heading('我的常用药',button('addMed',icon('Plus',17)+'添加','link'))}
-    <p>只需选择手里的具体药品，无需处方。</p>
+  <p>只需选择手里的具体药品，无需处方。</p>
     ${p.meds.map(id=>`<div class="row">${icon('Pill')}<span class="grow"><b>${medName(id)}</b><small>${engine.byId[id].brand} · ${engine.byId[id].ingredients.join('、')}</small></span>${button('removeMed','移除','link',id)}</div>`).join('')}
     ${warnings(assess([],p))}
     <small>仅收录 ${MED_DATA.drugs.length} 种制剂。未选和未收录的药品不参与核对，移除后可能仍有用药限制。</small></section></div>
     <aside>${habit()}
     <section class="card options">${heading('本机设置')}
+    ${button('assistantInfo',icon('Sparkles')+'AI 助手'+icon('ChevronRight',18),'row')}
     ${button('mode',icon('UserRound')+'切换日记'+icon('ChevronRight',18),'row')}
     ${button('info',icon('BookOpen')+'数据与说明'+icon('ChevronRight',18),'row')}
     ${button('wipe',icon(isDemo()?'RotateCcw':'Trash2')+(isDemo()?'恢复示例数据':'清空个人数据'),'row danger')}
@@ -354,7 +557,7 @@ function goals(){
   }
 }
 function info(){
-  modal('关于小满食记',`<p>本机离线运行，不上传日记。记录未单独加密。清除浏览器或应用数据会删除日记，分享设备前请注意隐私。</p>
+  modal('关于小满食记',`<p>饮食日记保存在本机，未单独加密。AI 提示词可预览，只有你主动复制或确认发送时才会分享。清除浏览器或应用数据会删除日记。</p>
   <h3>食物与份量</h3><p>${FOODS.length} 种食物参考 USDA FoodData Central · SR Legacy 2018。按 100 克可食部分折算，杯、碗等只作估量。请留意生熟、实际包装、烹调用油和调味。展开食物份量页可查编号。</p>
   <h3>怎么看配比</h3><p>总能量用食物库值。三项比例按碳水、蛋白质和脂肪分别每克 4、4、9 千卡估算，不含酒精供能。类别只看有无记录，不能代表全面均衡。</p>
   <h3>忌口和用药</h3><p>仅按所选忌口与已知食材匹配，不能判断全部过敏原、交叉接触或混合配方。请读实物标签。仅核对 ${MED_DATA.drugs.length} 项制剂和 ${MED_DATA.foods.length} 类饮食，参考 FDA、DailyMed、NHS。提醒详情可展开查看来源。</p>
@@ -365,7 +568,7 @@ function toggle(arr,key){const ix=arr.indexOf(key);if(ix<0)arr.push(key);else ar
 function doAction(act,k){
   const p=profile()
   switch(act){
-    case 'home':case 'settings':case 'try':
+    case 'home':case 'settings':case 'try':case 'week':
       if(page===act)break
       if(draft&&(draft.list.length||draft.edit||draft.extra.length||draft.trial)){
         confirmAction('退出当前编辑？','未保存的餐盘将被丢弃。','确认退出',()=>go(act))
@@ -374,6 +577,25 @@ function doAction(act,k){
     case 'prefs':modal('这次核对用了哪些偏好？',`<p>个人忌口 · ${[...p.avoid,...p.excluded.map(id=>find(id).name)].join('、')||'未设置'}</p>
       <p>常用药 · ${p.meds.map(medName).join('、')||'未设置'}</p><p>修改偏好会结束当前编辑，不写入这餐。</p>${button('settings','结束编辑，去设置','primary wide')}${button('close','继续编辑','link wide')}`);break
     case 'info':info();break
+    case 'assistantInfo':assistantInfo();break
+    case 'ai':ask(k);break
+    case 'tryDish':trials(k);break
+    case 'pickSlot':{
+      const slot=suggestionData().slot
+      modal('为哪一餐搭配？',slots.map((s,i)=>button('forSlot',iconTile(slotIcon[i],'s'+i)+`<b class="grow">${s}</b>`+(i===slot?icon('Check'):''),'row',i)).join(''))
+      break
+    }
+    case 'forSlot':selectedSlot=Number(k);pickIndex=0;close();render();break
+    case 'rotate':pickIndex++;render();break
+    case 'metric':metric=k;render();break
+    case 'earlier':reportEnd=shift(reportEnd,-7);render();break
+    case 'later':{
+      const after=shift(reportEnd,7)
+      reportEnd=after>dateKey()?dateKey():after;render();break
+    }
+    case 'latest':reportEnd=dateKey();render();break
+    case 'inspect':inspect(k);break
+    case 'openDay':dayKey=k;go();break
     case 'mode':mode();break
     case 'switch':{
       if(state.mode===k){close();break}
@@ -385,11 +607,11 @@ function doAction(act,k){
     }
     case 'close':close();break
     case 'wipe':confirmAction(isDemo()?'重置示例？':'清空个人日记？',isDemo()?'恢复今天的示例饮食与偏好。':'将删除所有个人餐次、忌口、目标和用药，无法恢复。','确认',()=>{
-      dayKey=dateKey();state[state.mode]=isDemo()?sample(dayKey):empty();commit('日记已更新')
+      dayKey=dateKey();state[state.mode]=isDemo()?demo(dayKey):empty();commit('日记已更新')
     });break
-    case 'today':dayKey=dateKey();render();break
+    case 'today':dayKey=dateKey();selectedSlot=null;pickIndex=0;render();break
     case 'prev':case 'next':{
-      const d=asDate(dayKey);d.setDate(d.getDate()+(act==='prev'?-1:1));if(dateKey(d)<=dateKey())dayKey=dateKey(d);render();break
+      const d=asDate(dayKey);d.setDate(d.getDate()+(act==='prev'?-1:1));if(dateKey(d)<=dateKey())dayKey=dateKey(d);selectedSlot=null;pickIndex=0;render();break
     }
     case 'calendar':{
       const days=Object.keys(p.days).sort().reverse().filter(d=>p.days[d].meals.flat().length)
@@ -398,7 +620,7 @@ function doAction(act,k){
     }
     case 'jump':{
       const next=k||$('#date').value
-      if(next&&next<=dateKey()){dayKey=next;close();render()}
+      if(next&&next<=dateKey()){dayKey=next;selectedSlot=null;pickIndex=0;close();render()}
       else $('#date').reportValidity()
       break
     }

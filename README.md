@@ -1,21 +1,27 @@
-# 小满食记
+# 小满食记 · 1.1
 
-一款给个人和家庭用的离线饮食日记。吃之前试着搭一餐，看看个人忌口和常用药提醒。吃完按实际份量记录，查看食物搭配、三大营养素和训练日目标。
+个人饮食日记。按用餐记录生成营养周报，试搭下一餐，核对个人忌口和常用药提醒。支持浅色与深色界面。日常功能可离线运行。
 
 **[下载电脑单文件版](https://github.com/sunzhe12/meal/raw/refs/heads/main/release/小满食记.html)** · **[下载 Android 体验包](https://github.com/sunzhe12/meal/raw/refs/heads/main/release/小满食记.apk)** · [两分钟上手](docs/MEAL_GUIDE.md) · [产品设计](docs/PERSONAL.md) · [校验值](release/小满食记-SHA256.txt)
 
 <p>
   <img width="30%" src="docs/preview/meal-home.png" alt="每日餐盘首页">
-  <img width="30%" src="docs/preview/meal-alerts.png" alt="试搭时的两种提醒">
-  <img width="30%" src="docs/preview/meal-balance.png" alt="全天营养估算和食物重量占比">
+  <img width="30%" src="docs/preview/meal-week.png" alt="营养周报">
+  <img width="30%" src="docs/preview/meal-dark.png" alt="深色周报">
 </p>
+
+## 本版新增
+
+- **营养周报**　统计最近 7 天的日均摄入、4 项趋势、5 类食物的记录天数和训练日蛋白质。缺记和营养数据不完整分开处理。点图表可回到当天。
+- **下一餐搭配**　从 19 种基础组合中按餐次、偏好、饮食规则和已记营养筛选。换一个、改份量、试搭后再记录。
+- **AI 助手**　周报点“AI 解读”，下一餐点“问 AI”。离线版本支持复制提示词和导入模型回答。电脑端的可选本机服务支持直接调用已配置的模型。见[模型接口与使用说明](docs/AI.md)。视觉模型目前只预留接口。
 
 ## 先试试，再记到自己的日记里
 
 电脑上把 HTML 下载到本地，用近期 Chrome 或 Edge 打开。安卓体验包使用演示签名，无需网络权限，建议使用近期系统 WebView。两端日记各自保存在本机。
 
 1. **吃前查**。在示例日记中点“花生＋西柚汁”，查看个人忌口和药食提醒。退出试查，已记的摄入量保持不变。
-2. **今日餐盘**。点午餐，修改米饭克数，观察本餐估算和全天预计变化。食物重量占比与碳水、蛋白质、脂肪的供能比各自展示。
+2. **概览**。点午餐，修改米饭克数，观察本餐估算和全天预计变化。食物重量占比与碳水、蛋白质、脂肪的供能比各自展示。
 3. **个人日记**。点右上角切换到空白日记。可以只记饮食，也可以在“我的”里选择忌口、常用药和训练日蛋白质目标。
 
 [电脑预览](docs/preview/meal-desktop.png) · [午餐分析](docs/preview/meal-analysis.png) · [药品规则资料](docs/SOURCES.md)
@@ -40,7 +46,8 @@
 | --- | --- |
 | 构建单文件 | Python 3.10+ 执行 `python meal/bundle.py` |
 | 构建安卓包 | Windows 配置 `JAVA_HOME` 指向 JDK 17，`ANDROID_HOME` 指向含平台 35 和 Build Tools 35.0.0 的 Android SDK，执行 `python android/build.py`。加 `--smoke` 仅试编译、验证签名、权限及资源，不覆盖现有 APK |
-| 规则测试 | Node.js 22 或更新版本执行 `node --test tests/engine.cjs tests/meal.cjs` |
+| 规则测试 | Node.js 22 或更新版本执行 `node --test tests/engine.cjs tests/meal.cjs tests/insights.cjs` |
+| AI 与周报测试 | 有浏览器测试依赖和 Python 后执行 `node tests/insights-ui.cjs`，仅使用本机模拟模型 |
 | 断网交互测试 | 本机安装 Chrome 和测试依赖 `npm install --no-save --package-lock=false playwright jszip`，执行 `node tests/meal-ui.cjs` |
 | 生成体验压缩包 | HTML 和 APK 一致时执行 `python meal/package_demo.py`，输出到 `release/` |
 

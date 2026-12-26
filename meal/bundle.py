@@ -23,7 +23,6 @@ def build():
     page=page.replace('<link rel="stylesheet" href="style.css">','<style>\n'+asset('style.css').read_text(encoding='utf-8')+'\n</style>')
     page=page.replace('logo.svg',data('logo.svg'))
     page=re.sub(r'<script src="([^"]+)"></script>',inline,page)
-    page=page.replace('src="bowl.png"','src="'+data('bowl.png')+'"')
     license_text=(root/'web/icons/LUCIDE-LICENSE.txt').read_text(encoding='utf-8')
     assert '-->' not in license_text
     page=page.replace('</head>','<!--\n'+license_text+'\n-->\n</head>')
