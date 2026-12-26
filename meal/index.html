@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#faf9f3">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>小满食记 · 我的每日餐盘</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="shell top">
+<button class="identity" data-action="home"><img src="logo.svg" width="38" height="38" alt="">小满食记</button>
+<nav aria-label="主导航"></nav>
+<div class="user"><button data-action="info" id="info" aria-label="了解数据与范围"></button><button id="mode" data-action="mode"></button></div>
+</div></header>
+<div class="shell" id="errors" role="alert"></div>
+<main class="shell" id="app"></main>
+<dialog id="panel" aria-labelledby="heading"></dialog>
+<div id="toast" role="status"></div>
+<script src="symbols.js"></script>
+<script src="../web/data.js"></script>
+<script src="../web/engine.js"></script>
+<script src="foods.js"></script>
+<script src="core.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
