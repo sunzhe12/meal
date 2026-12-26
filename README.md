@@ -20,6 +20,12 @@
 
 [电脑预览](docs/preview/meal-desktop.png) · [午餐分析](docs/preview/meal-analysis.png) · [药品规则资料](docs/SOURCES.md)
 
+## 开发调研 · 拍照记餐和中式家常菜
+
+[调研报告](research/README.md)对照了公开识别模型、Android 示例和饮食记录项目，逐项检查了 [30 个常见餐品的标签覆盖](research/coverage.csv)。
+
+可以单独[下载家常菜分餐试算页](https://github.com/sunzhe12/meal/raw/refs/heads/main/research/kitchen.html)，用浏览器打开。调整 8 道菜的食材、油量和个人份额，查看配米饭后的热量变化。试算页与日记独立，未加入相机或识别模型。
+
 ## 使用边界
 
 内置 52 种食物，基础营养值取自 [USDA FoodData Central SR Legacy](https://fdc.nal.usda.gov/download-datasets/)。碗、杯等常用份量为估算。食物类别只记录有无，不能说明营养一定充足。当前版本手动选食物和份量，不采集照片。
